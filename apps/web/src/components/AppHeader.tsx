@@ -2,14 +2,57 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { getAccountDetails, getTmdbImageUrl, searchMulti, type MediaType, type TmdbMedia } from "@movie/core";
-import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { getTmdbImageUrl, type MediaType, type TmdbMedia } from "@movie/core";
+import { FormEvent, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { Search } from "lucide-react";
+import { fetchTmdbBrowserSession, searchMulti } from "@/lib/tmdb-browser";
+
+const navItems = [
+  { href: "/browse", label: "Browse" },
+  { href: "/movies", label: "Movies" },
+  { href: "/series", label: "Series" },
+  { href: "/kids", label: "Kids" },
+  { href: "/library", label: "Library" },
+];
+
+function HeaderNav({ type, ready = true }: { type: string | null; ready?: boolean }) {
+  const pathname = usePathname();
+  let active = pathname;
+  if (pathname === "/browse") {
+    active = type === "tv" ? "/series" : type === "kids" ? "/kids" : type === "movie" ? "/movies" : "/browse";
+  } else if (pathname.startsWith("/title/movie/")) {
+    active = "/movies";
+  } else if (pathname.startsWith("/title/tv/")) {
+    active = "/series";
+  }
+
+  return (
+    <nav aria-label="Main navigation" className="flex w-full items-center gap-4 overflow-x-auto whitespace-nowrap pb-1 text-xs sm:gap-5 sm:text-sm">
+      {navItems.map((item) => {
+        const selected = ready && active === item.href;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={selected ? "page" : undefined}
+            className={`border-b-2 pb-0.5 transition ${selected ? "border-[var(--brand)] font-semibold text-white" : "border-transparent text-white/70 hover:text-white"}`}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function ActiveHeaderNav() {
+  const searchParams = useSearchParams();
+  return <HeaderNav type={searchParams.get("type")} />;
+}
 
 export function AppHeader() {
   const HEADER_INTRO_KEY = "moviepedia_header_intro_seen";
-  const pathname = usePathname();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<TmdbMedia[]>([]);
@@ -31,11 +74,7 @@ export function AppHeader() {
         window.removeEventListener("focus", onStoreChange);
       };
     },
-    () => {
-      const sessionId = window.localStorage.getItem("tmdb_session_id");
-      const accountId = window.localStorage.getItem("tmdb_account_id");
-      return Boolean(sessionId && accountId);
-    },
+    () => window.localStorage.getItem("tmdb_connected") === "1",
     () => false,
   );
   const tmdbUsername = useSyncExternalStore(
@@ -54,19 +93,23 @@ export function AppHeader() {
   );
 
   useEffect(() => {
-    if (!tmdbConnected || tmdbUsername || typeof window === "undefined") return;
-    const sessionId = window.localStorage.getItem("tmdb_session_id");
-    if (!sessionId) return;
-    void getAccountDetails(sessionId)
-      .then((account) => {
-        if (!account.username) return;
-        window.localStorage.setItem("tmdb_username", account.username);
+    window.localStorage.removeItem("tmdb_session_id");
+    window.localStorage.removeItem("tmdb_account_id");
+    void fetchTmdbBrowserSession()
+      .then((session) => {
+        if (session.connected) {
+          window.localStorage.setItem("tmdb_connected", "1");
+          if (session.username) window.localStorage.setItem("tmdb_username", session.username);
+        } else {
+          window.localStorage.removeItem("tmdb_connected");
+          window.localStorage.removeItem("tmdb_username");
+        }
         window.dispatchEvent(new Event("tmdb-auth-changed"));
       })
       .catch(() => {
         // Keep non-blocking; menu still works with fallback label.
       });
-  }, [tmdbConnected, tmdbUsername]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || !logoIntro) return;
@@ -105,12 +148,15 @@ export function AppHeader() {
   }, [query]);
 
   function logoutTmdb() {
-    window.localStorage.removeItem("tmdb_session_id");
-    window.localStorage.removeItem("tmdb_account_id");
-    window.localStorage.removeItem("tmdb_username");
-    window.dispatchEvent(new Event("tmdb-auth-changed"));
-    setMenuOpen(false);
-    router.push("/");
+    void fetch("/api/tmdb/auth/logout", { method: "POST", credentials: "include" }).finally(() => {
+      window.localStorage.removeItem("tmdb_connected");
+      window.localStorage.removeItem("tmdb_username");
+      window.localStorage.removeItem("tmdb_session_id");
+      window.localStorage.removeItem("tmdb_account_id");
+      window.dispatchEvent(new Event("tmdb-auth-changed"));
+      setMenuOpen(false);
+      router.push("/");
+    });
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -124,16 +170,12 @@ export function AppHeader() {
     router.push(`/browse?q=${encodeURIComponent(q)}&type=all`);
   }
 
-  function navClass(href: string): string {
-    return pathname === href ? "text-white" : "text-white/70 hover:text-white";
-  }
-
   function mediaTitle(item: TmdbMedia): string {
     return "title" in item ? item.title : item.name;
   }
 
   function mediaYear(item: TmdbMedia): string {
-    return ("release_date" in item ? item.release_date : item.first_air_date)?.slice(0, 4) || "N/A";
+    return ("release_date" in item ? item.release_date : item.first_air_date)?.slice(0, 4) || "";
   }
 
   function openSuggestion(item: TmdbMedia) {
@@ -176,7 +218,14 @@ export function AppHeader() {
                 {suggestionsOpen && query.trim().length >= 2 ? (
                   <div className="absolute left-0 right-0 z-40 mt-2 overflow-hidden rounded-xl border border-white/15 bg-[#0a0d13] shadow-2xl">
                     {suggestionsLoading ? <p className="px-3 py-2 text-xs text-white/60">Searching...</p> : null}
-                    {!suggestionsLoading && suggestions.length === 0 && query.trim().length >= 2 ? <p className="px-3 py-2 text-xs text-white/60">No matches</p> : null}
+                    {!suggestionsLoading && suggestions.length === 0 && query.trim().length >= 2 ? (
+                      <div className="px-3 py-2 text-xs text-white/60">
+                        <p>No matches. Try another title.</p>
+                        <Link href="/browse?type=all" onMouseDown={(event) => event.preventDefault()} onClick={() => setSuggestionsOpen(false)} className="mt-2 block text-white underline">
+                          Browse popular titles
+                        </Link>
+                      </div>
+                    ) : null}
                     {!suggestionsLoading
                       ? suggestions.map((item) => (
                           <button
@@ -202,7 +251,7 @@ export function AppHeader() {
                               <div className="min-w-0">
                                 <p className="line-clamp-1 text-sm text-white/90">{mediaTitle(item)}</p>
                                 <p className="text-[11px] text-white/55">
-                                  {(item.media_type === "tv" ? "Series" : "Movie") + " • " + mediaYear(item)}
+                                  {(item.media_type === "tv" ? "Series" : "Movie") + (mediaYear(item) ? " • " + mediaYear(item) : "")}
                                 </p>
                               </div>
                             </div>
@@ -247,23 +296,9 @@ export function AppHeader() {
           </div>
         </div>
 
-        <nav className="flex w-full items-center gap-4 overflow-x-auto whitespace-nowrap pb-1 text-xs sm:gap-5 sm:text-sm">
-          <Link href="/browse" className={navClass("/browse")}>
-            Browse
-          </Link>
-          <Link href="/movies" className={navClass("/movies")}>
-            Movies
-          </Link>
-          <Link href="/series" className={navClass("/series")}>
-            Series
-          </Link>
-          <Link href="/kids" className={navClass("/kids")}>
-            Kids
-          </Link>
-          <Link href="/library" className={navClass("/library")}>
-            Library
-          </Link>
-        </nav>
+        <Suspense fallback={<HeaderNav type={null} ready={false} />}>
+          <ActiveHeaderNav />
+        </Suspense>
       </div>
     </header>
   );

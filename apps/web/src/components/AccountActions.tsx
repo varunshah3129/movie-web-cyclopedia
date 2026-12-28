@@ -2,14 +2,19 @@
 
 import { Bookmark, Heart, List, Play, Star } from "lucide-react";
 import { useState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { parseTmdbRatedTenPoint, type MediaType } from "@movie/core";
 import { showActionToast } from "@/components/ActionToastHost";
+import { isTmdbConnected, removeGuestWatchlistItem, setGuestWatchlistItem, useGuestWatchlist, useTmdbConnected } from "@/lib/guest-watchlist";
 
 interface AccountActionsProps {
   mediaType: MediaType;
   mediaId: number;
   mediaTitle?: string;
+  year?: string;
+  rating?: number;
+  posterPath?: string | null;
   initialFavorite?: boolean;
   initialWatchlist?: boolean;
   initialRated?: number | null;
@@ -22,6 +27,9 @@ export function AccountActions({
   mediaType,
   mediaId,
   mediaTitle = "Title",
+  year = "",
+  rating,
+  posterPath = null,
   initialFavorite = false,
   initialWatchlist = false,
   initialRated = null,
@@ -43,7 +51,10 @@ export function AccountActions({
         })()
       : null;
   const [favorite, setFavoriteState] = useState(cachedState?.favorite ?? initialFavorite);
-  const [watchlist, setWatchlistState] = useState(cachedState?.watchlist ?? initialWatchlist);
+  const [accountWatchlist, setWatchlistState] = useState(cachedState?.watchlist ?? initialWatchlist);
+  const connected = useTmdbConnected();
+  const guestSaved = useGuestWatchlist().some((item) => item.id === mediaId && item.mediaType === mediaType);
+  const watchlist = connected ? accountWatchlist : guestSaved;
   const [rated, setRatedState] = useState<number | null>(typeof cachedState?.ratedValue === "number" ? cachedState.ratedValue * 2 : initialRated);
   const [ratingPickerOpen, setRatingPickerOpen] = useState(false);
   const [selectedRating, setSelectedRating] = useState(4);
@@ -57,13 +68,22 @@ export function AccountActions({
   const [trailerOpen, setTrailerOpen] = useState(false);
 
   async function callAction(action: ActionType, payload: Record<string, unknown>) {
-    const sessionId = typeof window !== "undefined" ? window.localStorage.getItem("tmdb_session_id") : null;
-    const accountId = typeof window !== "undefined" ? window.localStorage.getItem("tmdb_account_id") : null;
+    if (!isTmdbConnected() && action === "watchlist") {
+      try {
+        const saved = !guestSaved;
+        setGuestWatchlistItem({ id: mediaId, mediaType, title: mediaTitle, year, rating, posterPath }, saved);
+        showActionToast(saved ? `${mediaTitle} added to watchlist` : `${mediaTitle} removed from watchlist`, "success");
+      } catch {
+        showActionToast("Unable to save to this device. Check your browser storage settings.", "error");
+      }
+      return;
+    }
     try {
       const response = await fetch("/api/tmdb/account-actions", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, mediaType, mediaId, sessionId: sessionId ?? undefined, accountId: accountId ?? undefined, ...payload }),
+        body: JSON.stringify({ action, mediaType, mediaId, ...payload }),
       });
       if (!response.ok) {
         throw new Error("Action failed");
@@ -98,6 +118,9 @@ export function AccountActions({
         ratedValue: newRatedTen !== null ? newRatedTen / 2 : null,
       };
       window.localStorage.setItem(actionStateKey, JSON.stringify(nextState));
+      if (action === "watchlist" && !nextState.watchlist && guestSaved) {
+        removeGuestWatchlistItem(mediaType, mediaId);
+      }
       if (action === "list" && result.listId && Number.isInteger(result.listId)) {
         setCustomListId(result.listId);
         window.localStorage.setItem("tmdb_custom_list_id", String(result.listId));
@@ -137,6 +160,7 @@ export function AccountActions({
             <span className="text-[11px] text-white/80">Play trailer</span>
           </button>
         ) : null}
+{connected ? (<>
         <button
           className="group inline-flex flex-col items-center gap-1"
           onClick={() => {
@@ -163,7 +187,10 @@ export function AccountActions({
         </span>
         <span className="text-[11px] text-white/80">Favorite</span>
       </button>
+</>) : null}
       <button
+        type="button"
+        aria-pressed={watchlist}
         className="group inline-flex flex-col items-center gap-1"
         onClick={() => {
           const next = !watchlist;
@@ -173,10 +200,11 @@ export function AccountActions({
         <span className={`inline-flex size-12 items-center justify-center rounded-full border text-white transition ${
           watchlist ? "border-blue-500 bg-blue-600" : "border-white/40 bg-transparent group-hover:bg-white/10"
         }`}>
-          <Bookmark size={18} strokeWidth={2} aria-hidden />
+          <Bookmark size={18} strokeWidth={2} fill={watchlist ? "currentColor" : "none"} aria-hidden />
         </span>
-        <span className="text-[11px] text-white/80">Watchlist</span>
+        <span className="text-[11px] text-white/80">{watchlist ? "In watchlist" : "Watchlist"}</span>
       </button>
+{connected ? (<>
       <button
         className="group inline-flex flex-col items-center gap-1"
         onClick={() => {
@@ -198,10 +226,17 @@ export function AccountActions({
         </span>
         <span className="text-[11px] text-white/80">Your rating</span>
       </button>
+</>) : null}
       </div>
-      <div className="mt-2 text-xs text-white/75">
-        {favorite ? "Favorite on" : "Favorite off"} • {watchlist ? "Watchlist on" : "Watchlist off"} • {rated !== null ? `Rated ${(rated / 2).toFixed(1)}/5` : "Not rated"}
-      </div>
+      {connected ? (
+        <div className="mt-2 text-xs text-white/75">
+          {favorite ? "Favorite on" : "Favorite off"} • {watchlist ? "Watchlist on" : "Watchlist off"} • {rated !== null ? `Rated ${(rated / 2).toFixed(1)}/5` : "Not rated"}
+        </div>
+      ) : guestSaved ? (
+        <p className="mt-2 text-xs text-white/75">
+          Saved on this device. <Link href="/library" className="underline hover:text-white">View library</Link>
+        </p>
+      ) : null}
       {canUseDOM && trailerOpen && trailerKey
         ? createPortal(
             <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 p-4">

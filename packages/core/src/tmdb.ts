@@ -12,6 +12,7 @@ import type {
   TmdbListDetails,
   TmdbMedia,
   TmdbMediaDetails,
+  TmdbProvider,
   TmdbRequestTokenResponse,
   TmdbSessionResponse,
   TmdbStatusResponse,
@@ -25,24 +26,56 @@ import type {
 const TMDB_API_BASE = "https://api.themoviedb.org/3";
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
-function getApiKey(): string {
-  const key = process.env.NEXT_PUBLIC_TMDB_API_KEY ?? process.env.EXPO_PUBLIC_TMDB_API_KEY;
-  if (!key) {
-    throw new Error("TMDB API key is missing. Set NEXT_PUBLIC_TMDB_API_KEY (web) or EXPO_PUBLIC_TMDB_API_KEY (mobile).");
+function getServerApiKey(): string | undefined {
+  return process.env.TMDB_API_KEY;
+}
+
+function getReadAccessToken(): string | undefined {
+  return process.env.TMDB_READ_ACCESS_TOKEN;
+}
+
+function getMobileApiKey(): string | undefined {
+  return process.env.EXPO_PUBLIC_TMDB_API_KEY;
+}
+
+function applyTmdbAuth(url: URL, headers: Record<string, string>): void {
+  const apiKey = getServerApiKey() ?? getMobileApiKey();
+  const readToken = getReadAccessToken();
+  if (apiKey) {
+    url.searchParams.set("api_key", apiKey);
+    return;
   }
-  return key;
+  if (readToken) {
+    headers.Authorization = `Bearer ${readToken}`;
+    return;
+  }
+  throw new Error("TMDB credentials are missing.");
+}
+
+const TMDB_PUBLIC_REVALIDATE_SECONDS = 3600;
+
+function isPrivateTmdbPath(path: string, params: Record<string, string>): boolean {
+  return Boolean(params.session_id) || path.startsWith("/authentication") || path.startsWith("/account") || path.startsWith("/list");
+}
+
+function tmdbGetInit(path: string, params: Record<string, string>): RequestInit & { next?: { revalidate: number } } {
+  if (isPrivateTmdbPath(path, params)) {
+    return { cache: "no-store" };
+  }
+  return { cache: "force-cache", next: { revalidate: TMDB_PUBLIC_REVALIDATE_SECONDS } };
 }
 
 async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): Promise<T> {
   const url = new URL(`${TMDB_API_BASE}${path}`);
-  url.searchParams.set("api_key", getApiKey());
   url.searchParams.set("language", "en-US");
+  const headers: Record<string, string> = {};
+  applyTmdbAuth(url, headers);
 
   Object.entries(params).forEach(([key, value]) => {
     url.searchParams.set(key, value);
   });
 
-  const response = await fetch(url.toString());
+  const response = await fetch(url.toString(), { ...tmdbGetInit(path, params), headers });
   if (!response.ok) {
     throw new Error(`TMDB request failed with ${response.status}`);
   }
@@ -51,17 +84,19 @@ async function tmdbFetch<T>(path: string, params: Record<string, string> = {}): 
 
 async function tmdbRequest<T>(path: string, options: { method: "POST" | "DELETE"; params?: Record<string, string>; body?: unknown }): Promise<T> {
   const url = new URL(`${TMDB_API_BASE}${path}`);
-  url.searchParams.set("api_key", getApiKey());
   url.searchParams.set("language", "en-US");
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  applyTmdbAuth(url, headers);
   Object.entries(options.params ?? {}).forEach(([key, value]) => {
     url.searchParams.set(key, value);
   });
 
   const response = await fetch(url.toString(), {
     method: options.method,
-    headers: {
-      "Content-Type": "application/json",
-    },
+    cache: "no-store",
+    headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
 
@@ -72,11 +107,11 @@ async function tmdbRequest<T>(path: string, options: { method: "POST" | "DELETE"
 }
 
 function getSessionId(): string | undefined {
-  return process.env.TMDB_SESSION_ID ?? process.env.NEXT_PUBLIC_TMDB_SESSION_ID ?? process.env.EXPO_PUBLIC_TMDB_SESSION_ID;
+  return process.env.TMDB_SESSION_ID ?? process.env.EXPO_PUBLIC_TMDB_SESSION_ID;
 }
 
 function getAccountId(): string | undefined {
-  return process.env.TMDB_ACCOUNT_ID ?? process.env.NEXT_PUBLIC_TMDB_ACCOUNT_ID ?? process.env.EXPO_PUBLIC_TMDB_ACCOUNT_ID;
+  return process.env.TMDB_ACCOUNT_ID ?? process.env.EXPO_PUBLIC_TMDB_ACCOUNT_ID;
 }
 
 export type TmdbImageSize = "w342" | "w500" | "w780" | "original";
@@ -97,8 +132,14 @@ export async function getTrendingFeed(
   return tmdbFetch<TmdbListResponse<TmdbTrendingItem>>(`/trending/${mediaType}/${timeWindow}`);
 }
 
-export async function searchMulti(query: string): Promise<TmdbListResponse<TmdbMedia>> {
-  return tmdbFetch<TmdbListResponse<TmdbMedia>>("/search/multi", { query });
+export async function searchMulti(query: string, page = 1): Promise<TmdbListResponse<TmdbMedia>> {
+  const params: Record<string, string> = { query };
+  if (page > 1) params.page = String(page);
+  return tmdbFetch<TmdbListResponse<TmdbMedia>>("/search/multi", params);
+}
+
+export async function getWatchProviderList(mediaType: MediaType, region = "US"): Promise<{ results: TmdbProvider[] }> {
+  return tmdbFetch<{ results: TmdbProvider[] }>(`/watch/providers/${mediaType}`, { watch_region: region });
 }
 
 export async function getGenres(mediaType: MediaType = "movie"): Promise<{ genres: TmdbGenre[] }> {
@@ -130,6 +171,10 @@ export async function discoverMediaAdvanced(mediaType: MediaType, filters: TmdbD
   if (filters.watch_region) query.watch_region = filters.watch_region;
   if (filters.with_watch_providers) query.with_watch_providers = filters.with_watch_providers;
   if (filters.with_watch_monetization_types) query.with_watch_monetization_types = filters.with_watch_monetization_types;
+  for (const key of ["vote_count.lte", "primary_release_date.gte", "primary_release_date.lte", "first_air_date.gte", "first_air_date.lte", "without_genres"] as const) {
+    const value = filters[key];
+    if (value !== undefined) query[key] = String(value);
+  }
 
   return tmdbFetch<TmdbListResponse<TmdbMedia>>(`/discover/${mediaType}`, query);
 }
@@ -329,6 +374,16 @@ export async function createSession(requestToken: string): Promise<TmdbSessionRe
   return tmdbRequest<TmdbSessionResponse>("/authentication/session/new", {
     method: "POST",
     body: { request_token: requestToken },
+  });
+}
+
+export async function deleteSession(sessionId: string): Promise<TmdbStatusResponse> {
+  if (!sessionId) {
+    throw new Error("TMDB session is required to delete a session.");
+  }
+  return tmdbRequest<TmdbStatusResponse>("/authentication/session", {
+    method: "DELETE",
+    body: { session_id: sessionId },
   });
 }
 

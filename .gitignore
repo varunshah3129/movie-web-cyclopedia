@@ -7,9 +7,16 @@
 
 # testing
 /coverage
+/test-results
+/playwright-report
+/blob-report
+/playwright/.cache
 
 # production
 /build
+
+# netlify
+.netlify
 
 # misc
 .DS_Store

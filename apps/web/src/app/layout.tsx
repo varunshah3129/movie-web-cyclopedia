@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import { ActionToastHost } from "@/components/ActionToastHost";
+import { AppFooter } from "@/components/AppFooter";
+import { GuestWatchlistSync } from "@/components/GuestWatchlistSync";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -10,8 +12,9 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://moviepedia-live.netlify.app"),
   title: "Moviepedia",
-  description: "A modern movie discovery app inspired by your Figma direction.",
+  description: "Discover movies and series, watch trailers, find where to stream, and save titles to your watchlist.",
 };
 
 export const viewport: Viewport = {
@@ -33,6 +36,8 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <ActionToastHost />
         {children}
+        <AppFooter />
+        <GuestWatchlistSync />
       </body>
     </html>
   );

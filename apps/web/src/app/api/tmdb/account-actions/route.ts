@@ -11,6 +11,7 @@ import {
   type TmdbStatusResponse,
 } from "@movie/core";
 import { NextResponse } from "next/server";
+import { bindTmdbAccount, readTmdbSessionId } from "@/lib/tmdb-session";
 
 type Action = "favorite" | "watchlist" | "rate" | "unrate" | "list";
 
@@ -21,14 +22,22 @@ interface Payload {
   value?: boolean | number;
   listId?: number;
   listName?: string;
-  sessionId?: string;
-  accountId?: string;
 }
 
 export async function POST(request: Request) {
   try {
+    const sessionId = await readTmdbSessionId();
+    if (!sessionId) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    const bound = await bindTmdbAccount(sessionId);
+    if (!bound) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    const accountId = bound.accountId;
+
     const payload = (await request.json()) as Payload;
-    const { action, mediaType, mediaId, value, listId, listName, sessionId, accountId } = payload;
+    const { action, mediaType, mediaId, value, listId, listName } = payload;
 
     if (!mediaId || !Number.isInteger(mediaId) || mediaId < 1 || (mediaType !== "movie" && mediaType !== "tv")) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
@@ -36,28 +45,22 @@ export async function POST(request: Request) {
     if (!["favorite", "watchlist", "rate", "unrate", "list"].includes(action)) {
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });
     }
-    if (!sessionId || !/^[a-z0-9]+$/i.test(sessionId)) {
-      return NextResponse.json({ error: "sessionId is required and must be alphanumeric" }, { status: 400 });
-    }
-    if ((action === "favorite" || action === "watchlist" || action === "list") && (!accountId || !/^\d+$/.test(accountId))) {
-      return NextResponse.json({ error: "accountId is required for this action" }, { status: 400 });
-    }
     if ((action === "favorite" || action === "watchlist") && typeof value !== "boolean") {
-      return NextResponse.json({ error: "value must be boolean for favorite/watchlist" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
     if (action === "rate") {
       const numeric = Number(value);
       if (!Number.isFinite(numeric) || numeric < 0.5 || numeric > 10) {
-        return NextResponse.json({ error: "rating value must be between 0.5 and 10" }, { status: 400 });
+        return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
       }
     }
     if (action === "list" && listId !== undefined && (!Number.isInteger(listId) || listId < 1)) {
-      return NextResponse.json({ error: "listId must be a positive integer" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
 
     const ensureSuccess = <T extends TmdbStatusResponse>(data: T): T => {
       if (!data.success) {
-        throw new Error(data.status_message || "TMDB action failed");
+        throw new Error("TMDB action failed");
       }
       return data;
     };
@@ -102,7 +105,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
-  } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Unknown error" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Request failed" }, { status: 500 });
   }
 }

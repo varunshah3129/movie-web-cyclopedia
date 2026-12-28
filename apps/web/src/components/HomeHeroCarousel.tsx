@@ -68,11 +68,11 @@ export function HomeHeroCarousel({ slides }: HomeHeroCarouselProps) {
             alt={active.title}
             width={1400}
             height={800}
-            className="h-[42vh] min-h-[280px] w-full object-cover opacity-90 sm:h-[48vh] md:h-[62vh]"
+            className="h-[50vh] min-h-[380px] w-full object-cover opacity-90 sm:h-[48vh] md:h-[62vh]"
             priority
           />
         ) : (
-          <div className="h-[42vh] min-h-[280px] bg-[radial-gradient(circle_at_top,#1d2d4a_0%,#06080d_65%)] sm:h-[48vh] md:h-[62vh]" />
+          <div className="h-[50vh] min-h-[380px] bg-[radial-gradient(circle_at_top,#1d2d4a_0%,#06080d_65%)] sm:h-[48vh] md:h-[62vh]" />
         )}
         {active.trailerKey ? (
           <div
@@ -92,13 +92,13 @@ export function HomeHeroCarousel({ slides }: HomeHeroCarouselProps) {
         <div className="absolute inset-0 bg-gradient-to-r from-black/65 via-black/35 to-black/25" />
         <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" />
 
-        <div className="absolute inset-0 p-4 sm:p-5 md:p-8">
+        <div className="absolute inset-0 p-4 pb-9 pt-14 sm:p-5 sm:pb-9 sm:pt-14 md:p-8">
           <div className="flex h-full items-end">
             <div className="max-w-2xl">
-              <p className="text-xs uppercase tracking-[0.2em] text-white/65">Top 10 This Month</p>
-              <h1 className="mt-2 line-clamp-2 text-xl font-bold sm:text-2xl md:text-5xl">{active.title}</h1>
-              <p className="mt-1 text-sm text-white/70">{active.year || "New release"}</p>
-              <p className="mt-2 line-clamp-3 text-xs text-white/85 sm:mt-3 sm:text-sm md:text-base">{active.overview || "Story details are loading."}</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-white/65">Featured This Week</p>
+              <h2 className="mt-2 line-clamp-2 text-xl font-bold sm:text-2xl md:text-5xl">{active.title}</h2>
+              {active.year ? <p className="mt-1 text-sm text-white/70">{active.year}</p> : null}
+              {active.overview ? <p className="mt-2 line-clamp-3 text-xs text-white/85 sm:mt-3 sm:text-sm md:text-base">{active.overview}</p> : null}
 
               <div className="mt-3 flex flex-wrap gap-2">
                 {activeGenres.map((genre) => (
@@ -138,7 +138,7 @@ export function HomeHeroCarousel({ slides }: HomeHeroCarouselProps) {
                 type="button"
                 aria-label="Previous movie"
                 onClick={prev}
-                className="absolute left-2 top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/35 bg-black/45 text-white/90 shadow sm:left-3 sm:size-9 md:left-4"
+                className="absolute left-auto right-12 top-3 z-10 inline-flex size-8 md:left-4 md:right-auto md:top-1/2 md:-translate-y-1/2 items-center justify-center rounded-full border border-white/35 bg-black/45 text-white/90 shadow sm:size-9"
               >
                 <ChevronLeft size={18} aria-hidden />
               </button>
@@ -146,7 +146,7 @@ export function HomeHeroCarousel({ slides }: HomeHeroCarouselProps) {
                 type="button"
                 aria-label="Next movie"
                 onClick={next}
-                className="absolute right-2 top-1/2 z-10 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-white/35 bg-black/45 text-white/90 shadow sm:right-3 sm:size-9 md:right-4"
+                className="absolute right-3 top-3 z-10 inline-flex size-8 md:right-4 md:top-1/2 md:-translate-y-1/2 items-center justify-center rounded-full border border-white/35 bg-black/45 text-white/90 shadow sm:right-3 sm:size-9 md:right-4"
               >
                 <ChevronRight size={18} aria-hidden />
               </button>

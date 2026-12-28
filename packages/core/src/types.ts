@@ -31,7 +31,14 @@ export interface TmdbTv {
   media_type?: "tv";
 }
 
-export type TmdbMedia = TmdbMovie | TmdbTv;
+export type TmdbMedia = (TmdbMovie | TmdbTv) & {
+  popularity?: number;
+  vote_count?: number;
+  adult?: boolean;
+  video?: boolean;
+  original_title?: string;
+  original_name?: string;
+};
 
 export interface TmdbPerson {
   id: number;
@@ -58,6 +65,7 @@ export interface TmdbCast {
   profile_path: string | null;
   character?: string;
   job?: string;
+  known_for_department?: string;
 }
 
 export interface TmdbCreditsResponse {
@@ -104,6 +112,12 @@ export interface TmdbDiscoverFilters {
   watch_region?: string;
   with_watch_providers?: string;
   with_watch_monetization_types?: string;
+  "vote_count.lte"?: number;
+  "primary_release_date.gte"?: string;
+  "primary_release_date.lte"?: string;
+  "first_air_date.gte"?: string;
+  "first_air_date.lte"?: string;
+  without_genres?: string;
 }
 
 export interface TmdbAccountStates {

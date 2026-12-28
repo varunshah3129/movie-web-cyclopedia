@@ -1,38 +1,25 @@
 import { createRequestToken } from "@movie/core";
 import { NextResponse } from "next/server";
-
-interface Body {
-  redirectTo: string;
-}
+import { getCanonicalSiteOrigin, isAllowedAuthOrigin } from "@/lib/tmdb-session";
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as Body;
-    const redirectTo = body.redirectTo;
-    if (!redirectTo) {
-      return NextResponse.json({ error: "redirectTo is required" }, { status: 400 });
-    }
-    let parsedRedirect: URL;
-    try {
-      parsedRedirect = new URL(redirectTo);
-    } catch {
-      return NextResponse.json({ error: "redirectTo must be a valid URL" }, { status: 400 });
-    }
-    if (!["http:", "https:"].includes(parsedRedirect.protocol)) {
-      return NextResponse.json({ error: "redirectTo must use http or https" }, { status: 400 });
-    }
-    // Prevent open redirect abuse by only allowing current origin in production.
-    if (process.env.NODE_ENV === "production" && process.env.NEXTAUTH_URL) {
-      const allowedOrigin = new URL(process.env.NEXTAUTH_URL).origin;
-      if (parsedRedirect.origin !== allowedOrigin) {
-        return NextResponse.json({ error: "redirectTo origin is not allowed" }, { status: 400 });
-      }
+    const canonical = getCanonicalSiteOrigin();
+    if (!canonical) {
+      return NextResponse.json({ error: "Request failed" }, { status: 400 });
     }
 
+    const originHeader = request.headers.get("origin");
+    const requestOrigin = originHeader ? new URL(originHeader).origin : new URL(request.url).origin;
+    if (!isAllowedAuthOrigin(requestOrigin)) {
+      return NextResponse.json({ error: "Request failed" }, { status: 400 });
+    }
+
+    const redirectTo = `${requestOrigin}/api/tmdb/auth/callback`;
     const token = await createRequestToken();
     const authUrl = `https://www.themoviedb.org/authenticate/${token.request_token}?redirect_to=${encodeURIComponent(redirectTo)}`;
-    return NextResponse.json({ authUrl, requestToken: token.request_token });
-  } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Unknown error" }, { status: 500 });
+    return NextResponse.json({ authUrl });
+  } catch {
+    return NextResponse.json({ error: "Request failed" }, { status: 500 });
   }
 }

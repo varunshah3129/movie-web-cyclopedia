@@ -15,10 +15,12 @@
     "build": "npm run build:web",
     "build:web": "npm run build -w @movie/web",
     "capture:portfolio": "node scripts/capture-portfolio-snapshots.mjs",
+    "test:e2e": "playwright test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present"
   },
   "devDependencies": {
-    "playwright": "^1.59.1"
+    "@playwright/test": "^1.60.0",
+    "playwright": "^1.60.0"
   }
 }

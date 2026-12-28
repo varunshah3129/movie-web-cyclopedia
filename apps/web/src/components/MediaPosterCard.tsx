@@ -4,7 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Bookmark, Heart, List, Star } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { isTmdbConnected, removeGuestWatchlistItem, setGuestWatchlistItem, useGuestWatchlist, useTmdbConnected } from "@/lib/guest-watchlist";
 import { getTmdbImageUrl, parseTmdbRatedTenPoint, type MediaType } from "@movie/core";
 import { showActionToast } from "@/components/ActionToastHost";
 
@@ -36,17 +37,12 @@ export function MediaPosterCard({
 }: MediaPosterCardProps) {
   const [posterLoaded, setPosterLoaded] = useState(!posterPath);
   const [posterFailed, setPosterFailed] = useState(false);
-  const connected = useSyncExternalStore(
-    () => () => {},
-    () => {
-      const sessionId = window.localStorage.getItem("tmdb_session_id");
-      const accountId = window.localStorage.getItem("tmdb_account_id");
-      return Boolean(sessionId && accountId);
-    },
-    () => false,
-  );
+  const connected = useTmdbConnected();
+  const guestItems = useGuestWatchlist();
+  const guestSaved = guestItems.some((item) => item.id === id && item.mediaType === mediaType);
   const [favorite, setFavorite] = useState(initialFavorite);
-  const [watchlist, setWatchlist] = useState(initialWatchlist);
+  const [accountWatchlist, setWatchlist] = useState(initialWatchlist);
+  const watchlist = connected ? accountWatchlist : guestSaved;
   const [ratedValue, setRatedValue] = useState<number | null>(initialRatedValue);
   const [ratingPickerOpen, setRatingPickerOpen] = useState(false);
   const [selectedRating, setSelectedRating] = useState(4);
@@ -122,12 +118,20 @@ export function MediaPosterCard({
   ];
 
   async function runAction(action: "favorite" | "watchlist" | "rate" | "unrate" | "list", value?: boolean | number) {
-    const sessionId = window.localStorage.getItem("tmdb_session_id") ?? undefined;
-    const accountId = window.localStorage.getItem("tmdb_account_id") ?? undefined;
-
+    if (!isTmdbConnected() && action === "watchlist") {
+      try {
+        const saved = !guestSaved;
+        setGuestWatchlistItem({ id, mediaType, title, year, rating, posterPath }, saved);
+        showActionToast(saved ? `${title} added to watchlist` : `${title} removed from watchlist`, "success");
+      } catch {
+        showActionToast("Unable to save to this device. Check your browser storage settings.", "error");
+      }
+      return;
+    }
     try {
       const response = await fetch("/api/tmdb/account-actions", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
@@ -136,8 +140,6 @@ export function MediaPosterCard({
           value,
           listId: action === "list" ? customListId : undefined,
           listName: action === "list" ? "Moviepedia Picks" : undefined,
-          sessionId,
-          accountId,
         }),
       });
       if (!response.ok) throw new Error("Action failed");
@@ -177,6 +179,9 @@ export function MediaPosterCard({
         ratedValue: newRatedFive,
       };
       window.localStorage.setItem(actionStateKey, JSON.stringify(nextState));
+      if (action === "watchlist" && !nextState.watchlist && guestSaved) {
+        removeGuestWatchlistItem(mediaType, id);
+      }
       window.dispatchEvent(new Event("tmdb-account-updated"));
       if (action === "list") {
         if (payload.listId && Number.isInteger(payload.listId)) {
@@ -236,7 +241,22 @@ export function MediaPosterCard({
           ))}
         </div>
       ) : (
-        <p className="text-center text-[11px] text-white/65">Sign in to use quick actions</p>
+        <button
+          type="button"
+          aria-pressed={guestSaved}
+          aria-label={guestSaved ? `Remove ${title} from watchlist` : `Add ${title} to watchlist`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
+            guestSaved ? "border-blue-300 bg-blue-500 text-white" : "border-white/35 bg-black/35 text-white hover:bg-white/15"
+          }`}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void runAction("watchlist", !guestSaved);
+          }}
+        >
+          <Bookmark size={15} fill={guestSaved ? "currentColor" : "none"} aria-hidden />
+          {guestSaved ? "In watchlist" : "Add to watchlist"}
+        </button>
       )}
     </>
   );
@@ -314,24 +334,40 @@ export function MediaPosterCard({
             )
           : null}
 
-        {rating !== undefined ? (
+        {rating !== undefined && Number.isFinite(rating) && rating > 0 ? (
           <div className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-xs text-white">
             ★ {(rating / 2).toFixed(1)}/5
           </div>
         ) : null}
+        <button
+          type="button"
+          aria-pressed={watchlist}
+          aria-label={watchlist ? `Remove ${title} from watchlist` : `Add ${title} to watchlist`}
+          title={watchlist ? "Remove from watchlist" : "Add to watchlist"}
+          className={`absolute right-2 top-2 z-10 inline-flex size-9 items-center justify-center rounded-full border shadow transition md:hidden ${
+            watchlist ? "border-blue-300 bg-blue-500 text-white" : "border-white/35 bg-black/70 text-white"
+          }`}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void runAction("watchlist", !watchlist);
+          }}
+        >
+          <Bookmark size={16} fill={watchlist ? "currentColor" : "none"} aria-hidden />
+        </button>
       </div>
 
       <div className="flex flex-col border-t border-white/10">
         <Link href={`/title/${mediaType}/${id}`} className="block px-3 pb-2 pt-3">
-          <p className="line-clamp-2 text-sm font-semibold leading-snug">{title}</p>
-          <div className="mt-1 flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-            <span className="shrink-0">{year || "N/A"}</span>
-            {ratedValue !== null ? <span className="shrink-0 text-amber-400">★ {ratedValue.toFixed(1)}/5</span> : null}
+          <p className="line-clamp-2 min-h-[2.75em] text-sm font-semibold leading-snug">{title}</p>
+          <div className="mt-1 flex min-h-4 items-center justify-between gap-2 text-xs text-[var(--muted)]">
+            <span className="shrink-0">{year && year !== "N/A" ? year : mediaType === "tv" ? "Series" : "Movie"}</span>
+            {connected && ratedValue !== null ? <span className="shrink-0 text-amber-400">★ {ratedValue.toFixed(1)}/5</span> : null}
           </div>
         </Link>
 
         {/* Quick actions: same border + background as the card; expands in-place on hover (md+). */}
-        <div className="hidden overflow-hidden transition-[max-height,opacity] duration-300 ease-out md:block md:max-h-0 md:opacity-0 md:group-hover:max-h-[5.5rem] md:group-hover:opacity-100">
+        <div className="hidden overflow-hidden transition-[max-height,opacity] duration-300 ease-out md:block md:max-h-0 md:opacity-0 md:group-hover:max-h-[5.5rem] md:group-hover:opacity-100 md:group-focus-within:max-h-[5.5rem] md:group-focus-within:opacity-100">
           <div className="border-t border-white/10 bg-black/25 px-3 pb-3 pt-2">{actionsRow}</div>
         </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { TmdbConnectCard } from "@/components/TmdbConnectCard";
 
 export default function SignInPage() {
@@ -30,9 +30,7 @@ export default function SignInPage() {
             {googleMsg ? <p className="rounded-md border border-amber-300/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{googleMsg}</p> : null}
           </div>
         </section>
-        <Suspense fallback={null}>
-          <TmdbConnectCard />
-        </Suspense>
+        <TmdbConnectCard />
         <p className="mt-3 text-center text-xs text-white/55">
           Connect TMDB to sync watchlist, favorites, and ratings with your TMDB profile.
         </p>

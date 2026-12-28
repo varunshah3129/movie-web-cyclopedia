@@ -202,7 +202,9 @@ function rankRelatedTitles(params: {
 }
 
 export default function App() {
-  const tmdbAuthLog = (...args: unknown[]) => console.log("[mobile-tmdb-auth]", ...args);
+  const tmdbAuthLog = (..._args: unknown[]) => {
+    void _args;
+  };
   const TMDB_SESSION_KEY = "tmdb_session_id";
   const TMDB_ACCOUNT_KEY = "tmdb_account_id";
   const TMDB_USERNAME_KEY = "tmdb_username";
