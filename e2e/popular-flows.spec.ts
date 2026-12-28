@@ -63,11 +63,10 @@ test.describe("Popular Moviepedia flows", () => {
     await expect(page).toHaveURL(/\/browse\?type=kids/);
   });
 
-  test("sign-in page offers TMDB connect and defers Google SSO", async ({ page }) => {
+  test("sign-in page offers TMDB connect", async ({ page }) => {
     await page.goto("/auth/sign-in");
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue with Google" }).click();
-    await expect(page.getByText("Google SSO is coming soon in Phase 2.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Connect TMDB account" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect with TMDB" })).toBeVisible();
   });
 
   test("library asks the visitor to connect TMDB first", async ({ page }) => {

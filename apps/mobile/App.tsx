@@ -862,12 +862,7 @@ export default function App() {
     recScrollRef.current?.scrollTo({ x, animated: true });
   }
 
-  async function handleAuthPress(type: "google" | "tmdb") {
-    if (type === "google") {
-      setAuthStatus("Google SSO is coming soon in Phase 2.");
-      return;
-    }
-
+  async function handleAuthPress() {
     try {
       setAuthStatus("Opening TMDB authorization...");
       tmdbAuthLog("Starting TMDB connect flow");
@@ -1300,13 +1295,8 @@ export default function App() {
 
         {screen === "auth" ? (
           <View style={styles.panel}>
-            <Text style={styles.sectionTitle}>Sign In</Text>
-            <Text style={styles.heroCopy}>Phase 1 uses TMDB connect for account actions. Google SSO ships in Phase 2.</Text>
-            <Pressable style={styles.authButton} onPress={() => void handleAuthPress("google")}>
-              <Text style={styles.authButtonText}>Continue with Google</Text>
-            </Pressable>
-            <Text style={styles.heroCopy}>Use Google for app identity and cross-device profile in the next phase.</Text>
-            <Pressable style={styles.authButton} onPress={() => void handleAuthPress("tmdb")}>
+            <Text style={styles.sectionTitle}>Connect TMDB account</Text>
+            <Pressable style={styles.authButton} onPress={() => void handleAuthPress()}>
               <Text style={styles.authButtonText}>Connect TMDB account</Text>
             </Pressable>
             <Text style={styles.heroCopy}>Connect TMDB to sync watchlist, favorites, and ratings with your TMDB profile.</Text>
